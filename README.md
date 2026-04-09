@@ -1,6 +1,6 @@
 # SuperBizAgent
 
-> 企业级智能对话和运维助手，支持 RAG 知识库问答和 AIOps 智能诊断
+> 企业级智能对话和运维助手，支持 RAG 知识库问答和 Troubleshooting 智能诊断
 
 [![Python](https://img.shields.io/badge/Python-3.10+-blue.svg)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.109+-green.svg)](https://fastapi.tiangolo.com/)
@@ -10,7 +10,7 @@
 
 - 🤖 **智能对话** - LangChain 多轮对话 + 流式输出
 - 📚 **RAG 问答** - 向量检索增强，支持文档上传、自动建立向量索引、自动更新知识库
-- 🔧 **AIOps 诊断** - Plan-Execute-Replan 自动故障诊断和根因分析
+- 🔧 **Troubleshooting 诊断** - Plan-Execute-Replan 自动故障诊断和根因分析
 - 🌐 **Web 界面** - 现代化 UI，支持多种对话模式：快速问答/流式对话
 - 🔌 **MCP 集成** - 日志查询和监控数据工具接入
 
@@ -108,7 +108,7 @@ python -m uvicorn app.main:app --host 0.0.0.0 --port 9900
 # 9. 上传文档到向量库（新开一个 PowerShell 窗口）
 # 等待服务启动完成后执行
 timeout /t 5
-python -c "import requests, os, time; [requests.post('http://localhost:9900/api/upload', files={'file': open(f'aiops-docs/{f}', 'rb')}) or time.sleep(1) for f in os.listdir('aiops-docs') if f.endswith('.md')]"
+python -c "import requests, os, time; [requests.post('http://localhost:9900/api/upload', files={'file': open(f'troubleshooting-docs/{f}', 'rb')}) or time.sleep(1) for f in os.listdir('troubleshooting-docs') if f.endswith('.md')]"
 ```
 
 **Windows 一键启动脚本**（推荐）
@@ -135,7 +135,7 @@ python -c "import requests, os, time; [requests.post('http://localhost:9900/api/
 |------|------|------|------|
 | 普通对话 | POST | `/api/chat` | 一次性返回 |
 | 流式对话 | POST | `/api/chat_stream` | SSE 流式输出 |
-| AIOps 诊断 | POST | `/api/aiops` | 自动故障诊断（流式） |
+| Troubleshooting 诊断 | POST | `/api/troubleshooting` | 自动故障诊断（流式） |
 | 文件上传 | POST | `/api/upload` | 上传并索引文档 |
 | 健康检查 | GET | `/api/health` | 服务状态检查 |
 
@@ -153,10 +153,10 @@ curl -X POST "http://localhost:9900/api/chat_stream" \
   -d '{"Id":"session-123","Question":"你好"}' \
   --no-buffer
 
-# AIOps 诊断
-curl -X POST "http://localhost:9900/api/aiops" \
+# Troubleshooting 诊断
+curl -X POST "http://localhost:9900/api/troubleshooting" \
   -H "Content-Type: application/json" \
-  -d '{"session_id":"session-123"}' \
+  -d '{"question":"服务出现高 CPU 告警怎么排查？","session_id":"session-123"}' \
   --no-buffer
 ```
 
@@ -171,13 +171,13 @@ super_biz_agent_py/
 │   ├── api/                                # API 路由层
 │   │   ├── __init__.py
 │   │   ├── chat.py                         # 对话接口（RAG 聊天）
-│   │   ├── aiops.py                        # AIOps 接口（故障诊断）
+│   │   ├── troubleshooting.py                        # Troubleshooting 接口（故障诊断）
 │   │   ├── file.py                         # 文件管理（文档上传）
 │   │   └── health.py                       # 健康检查（服务状态）
 │   ├── services/                           # 业务服务层
 │   │   ├── __init__.py
 │   │   ├── rag_agent_service.py            # RAG Agent（LangGraph 状态图）
-│   │   ├── aiops_service.py                # AIOps 服务（计划-执行-重规划）
+│   │   ├── troubleshooting_service.py                # Troubleshooting 服务（计划-执行-重规划）
 │   │   ├── vector_store_manager.py         # 向量存储管理器
 │   │   ├── vector_embedding_service.py     # 向量embedding服务
 │   │   ├── vector_index_service.py         # 向量索引服务
@@ -186,7 +186,7 @@ super_biz_agent_py/
 │   ├── agent/                              # Agent 模块
 │   │   ├── __init__.py
 │   │   ├── mcp_client.py                   # MCP 客户端（工具调用）
-│   │   └── aiops/                          # AIOps 核心逻辑
+│   │   └── troubleshooting/                          # Troubleshooting 核心逻辑
 │   │       ├── __init__.py
 │   │       ├── planner.py                  # 计划制定器
 │   │       ├── executor.py                 # 步骤执行器
@@ -195,7 +195,7 @@ super_biz_agent_py/
 │   │       └── utils.py                    # 工具函数
 │   ├── models/                             # 数据模型层
 │   │   ├── __init__.py
-│   │   ├── aiops.py                        # AIOps 模型
+│   │   ├── troubleshooting.py                        # Troubleshooting 模型
 │   │   ├── document.py                     # 文档模型
 │   │   ├── request.py                      # 请求模型
 │   │   └── response.py                     # 响应模型
@@ -218,7 +218,7 @@ super_biz_agent_py/
 │   ├── cls_server.py                       # CLS 日志查询服务
 │   ├── monitor_server.py                   # 监控数据服务
 │   └── README.md                           # MCP 服务说明
-├── aiops-docs/                             # 运维知识库（Markdown 文档）
+├── troubleshooting-docs/                             # 运维知识库（Markdown 文档）
 ├── logs/                                   # 日志目录（Loguru 自动创建）
 │   └── app_YYYY-MM-DD.log                  # 按天轮转的日志文件
 ├── uploads/                                # 上传文件临时目录
@@ -255,7 +255,7 @@ CHUNK_MAX_SIZE=800
 CHUNK_OVERLAP=100
 ```
 
-## 🎯 AIOps 智能运维
+## 🎯 Troubleshooting 故障排查
 
 基于 **Plan-Execute-Replan** 模式实现自动故障诊断。
 
@@ -272,11 +272,11 @@ CHUNK_OVERLAP=100
 # 服务已通过 make init 自动启动
 # 如需重启服务：make restart
 
-# 访问 Web 界面，点击"智能运维与诊断工具"
+# 访问 Web 界面，点击"故障排查与诊断工具"
 # 或使用 API
-curl -X POST "http://localhost:9900/api/aiops" \
+curl -X POST "http://localhost:9900/api/troubleshooting" \
   -H "Content-Type: application/json" \
-  -d '{"session_id":"test"}' \
+  -d '{"question":"服务响应变慢可能是什么原因？","session_id":"test"}' \
   --no-buffer
 ```
 

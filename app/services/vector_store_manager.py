@@ -1,62 +1,32 @@
-"""向量存储管理器 - 封装 Milvus VectorStore 操作"""
+"""向量存储管理器 - 直接基于 pymilvus 操作，避免额外连接层不一致"""
 
-from typing import List
+from __future__ import annotations
+
+import uuid
+from typing import Any, List
 
 from langchain_core.documents import Document
-from langchain_milvus import Milvus
 from loguru import logger
 
-from app.config import config
+from app.core.milvus_client import milvus_manager
 from app.services.vector_embedding_service import vector_embedding_service
-
-
-# 统一使用 biz collection
-COLLECTION_NAME = "biz"
 
 
 class VectorStoreManager:
     """向量存储管理器"""
 
-    def __init__(self):
-        """初始化向量存储管理器"""
-        self.vector_store = None
-        self.collection_name = COLLECTION_NAME
-        self._initialize_vector_store()
-
-    def _initialize_vector_store(self):
-        """初始化 Milvus VectorStore"""
+    def _get_collection(self):
+        """获取已连接的 collection，不存在时自动连接"""
         try:
-            connection_args = {
-                "host": config.milvus_host,
-                "port": config.milvus_port,
-            }
-
-            # 创建 LangChain Milvus VectorStore
-            # 使用 biz collection，字段映射：text_field -> content, vector_field -> vector
-            self.vector_store = Milvus(
-                embedding_function=vector_embedding_service,
-                collection_name=self.collection_name,
-                connection_args=connection_args,
-                auto_id=False,  # 使用自定义 id
-                drop_old=False,
-                text_field="content",  # 文本内容存储到 content 字段
-                vector_field="vector",  # 向量存储到 vector 字段
-                primary_field="id",  # 主键字段
-                metadata_field="metadata",  # 元数据字段
-            )
-
-            logger.info(
-                f"VectorStore 初始化成功: {config.milvus_host}:{config.milvus_port}, "
-                f"collection: {self.collection_name}"
-            )
-
-        except Exception as e:
-            logger.error(f"VectorStore 初始化失败: {e}")
-            raise
+            return milvus_manager.get_collection()
+        except RuntimeError:
+            logger.info("Milvus collection 尚未初始化，开始自动连接...")
+            milvus_manager.connect()
+            return milvus_manager.get_collection()
 
     def add_documents(self, documents: List[Document]) -> List[str]:
         """
-        批量添加文档到向量存储（自动批量向量化）
+        批量添加文档到向量存储
 
         Args:
             documents: 文档列表
@@ -64,24 +34,29 @@ class VectorStoreManager:
         Returns:
             List[str]: 文档 ID 列表
         """
+        if not documents:
+            return []
+
         try:
             import time
-            import uuid
+
             start_time = time.time()
-            
-            # 为每个文档生成唯一 id（因为 auto_id=False）
+            collection = self._get_collection()
+
+            contents = [doc.page_content for doc in documents]
+            embeddings = vector_embedding_service.embed_documents(contents)
             ids = [str(uuid.uuid4()) for _ in documents]
-            
-            # LangChain Milvus 的 add_documents 会自动调用 embedding_function
-            # 并进行批量处理，性能更好
-            result_ids = self.vector_store.add_documents(documents, ids=ids)
-            
+            metadatas = [doc.metadata for doc in documents]
+
+            collection.insert([ids, embeddings, contents, metadatas])
+            collection.flush()
+
             elapsed = time.time() - start_time
             logger.info(
                 f"批量添加 {len(documents)} 个文档到 VectorStore 完成, "
                 f"耗时: {elapsed:.2f}秒, 平均: {elapsed/len(documents):.2f}秒/个"
             )
-            return result_ids
+            return ids
         except Exception as e:
             logger.error(f"添加文档失败: {e}")
             raise
@@ -97,32 +72,24 @@ class VectorStoreManager:
             int: 删除的文档数量
         """
         try:
-            # 使用 milvus_manager 获取已连接的 collection
-            from app.core.milvus_client import milvus_manager
-            collection = milvus_manager.get_collection()
-            
-            # metadata 是 JSON 字段，使用 JSON 路径查询语法
-            # _source 是文档的来源文件路径
+            collection = self._get_collection()
             expr = f'metadata["_source"] == "{file_path}"'
-            
             result = collection.delete(expr)
             deleted_count = result.delete_count if hasattr(result, "delete_count") else 0
-            
             logger.info(f"删除文件旧数据: {file_path}, 删除数量: {deleted_count}")
             return deleted_count
-            
         except Exception as e:
             logger.warning(f"删除旧数据失败 (可能是首次索引): {e}")
             return 0
 
-    def get_vector_store(self) -> Milvus:
-        """
-        获取 VectorStore 实例
-
-        Returns:
-            Milvus: VectorStore 实例
-        """
-        return self.vector_store
+    @staticmethod
+    def _extract_entity_value(entity: Any, field: str):
+        """兼容不同 pymilvus entity 读取方式"""
+        if entity is None:
+            return None
+        if hasattr(entity, "get"):
+            return entity.get(field)
+        return getattr(entity, field, None)
 
     def similarity_search(self, query: str, k: int = 3) -> List[Document]:
         """
@@ -136,7 +103,33 @@ class VectorStoreManager:
             List[Document]: 相关文档列表
         """
         try:
-            docs = self.vector_store.similarity_search(query, k=k)
+            collection = self._get_collection()
+            query_vector = vector_embedding_service.embed_query(query)
+
+            search_result = collection.search(
+                data=[query_vector],
+                anns_field="vector",
+                param={"metric_type": "L2", "params": {"nprobe": 10}},
+                limit=k,
+                output_fields=["content", "metadata"],
+            )
+
+            docs: list[Document] = []
+            for hits in search_result:
+                for rank, hit in enumerate(hits, 1):
+                    entity = hit.entity
+                    content = self._extract_entity_value(entity, "content")
+                    metadata = self._extract_entity_value(entity, "metadata") or {}
+                    distance = getattr(hit, "distance", None)
+                    metadata["_distance"] = distance
+                    metadata["_rank"] = rank
+                    docs.append(
+                        Document(
+                            page_content=content or "",
+                            metadata=metadata,
+                        )
+                    )
+
             logger.debug(f"相似度搜索完成: query='{query}', 结果数={len(docs)}")
             return docs
         except Exception as e:

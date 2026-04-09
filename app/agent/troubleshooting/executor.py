@@ -10,9 +10,9 @@ from langgraph.prebuilt import ToolNode
 from loguru import logger
 
 from app.config import config
-from app.tools import get_current_time, retrieve_knowledge
-from app.agent.mcp_client import get_mcp_client_with_retry
 from .state import PlanExecuteState
+from .utils import get_troubleshooting_tools
+from app.tools import get_current_time, search_web_for_troubleshooting
 
 
 async def executor(state: PlanExecuteState) -> Dict[str, Any]:
@@ -34,25 +34,42 @@ async def executor(state: PlanExecuteState) -> Dict[str, Any]:
     task = plan[0]
     logger.info(f"当前任务: {task}")
 
+    original_input = state.get("input", "")
+    cached_knowledge_context = state.get("cached_knowledge_context", "")
+    lower_task = task.lower()
+
+    if "retrieve_knowledge" in lower_task and cached_knowledge_context:
+        logger.info("检测到知识检索步骤，直接复用 Planner 缓存的知识库结果")
+        return {
+            "plan": plan[1:],
+            "past_steps": [(task, cached_knowledge_context)],
+        }
+
+    if "search_web_for_troubleshooting" in lower_task:
+        logger.info("检测到联网搜索步骤，优先围绕原始问题执行稳定查询")
+        current_time = get_current_time.invoke({"timezone": "Asia/Shanghai"})
+        web_result = search_web_for_troubleshooting.invoke(
+            {"query": original_input, "max_results": 5}
+        )
+        result = (
+            f"参考时间：{current_time}\n\n"
+            f"联网搜索查询：{original_input}\n\n"
+            f"{web_result}"
+        )
+        return {
+            "plan": plan[1:],
+            "past_steps": [(task, result)],
+        }
+
     try:
-        # 获取本地工具
-        local_tools = [
-            get_current_time,
-            retrieve_knowledge
-        ]
-
-        # 获取 MCP 工具
-        mcp_client = await get_mcp_client_with_retry()
-        mcp_tools = await mcp_client.get_tools()
-        logger.info(f"可用工具数量: 本地 {len(local_tools)} + MCP {len(mcp_tools)}")
-
-        # 合并所有工具
-        all_tools = local_tools + mcp_tools
+        all_tools = get_troubleshooting_tools()
+        logger.info(f"可用工具数量: 本地 {len(all_tools)}")
 
         # 创建 LLM（绑定工具）
         llm = ChatQwen(
             model=config.rag_model,
             api_key=config.dashscope_api_key,
+            base_url=config.dashscope_api_base,
             temperature=0
         )
         llm_with_tools = llm.bind_tools(all_tools)
@@ -71,6 +88,8 @@ async def executor(state: PlanExecuteState) -> Dict[str, Any]:
 4. 返回执行结果
 
 注意：
+- 优先先查内部知识库，再在证据不足时使用联网搜索
+- 联网搜索结果只能作为公开资料补充，不能当作系统实时状态
 - 如果工具调用失败，请说明失败原因
 - 不要编造数据，只返回实际获取的信息
 - 执行结果要清晰、准确

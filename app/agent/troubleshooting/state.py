@@ -22,3 +22,7 @@ class PlanExecuteState(TypedDict):
     
     # 最终响应/报告
     response: str
+
+    # Planner 预取的知识库上下文，供 Executor 复用，避免重复检索
+    cached_knowledge_query: str
+    cached_knowledge_context: str

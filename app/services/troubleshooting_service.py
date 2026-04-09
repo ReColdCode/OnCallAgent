@@ -1,14 +1,11 @@
-"""
-通用 Plan-Execute-Replan 服务
-基于 LangGraph 官方教程实现
-"""
+"""通用 Troubleshooting Plan-Execute-Replan 服务"""
 
 from typing import AsyncGenerator, Dict, Any
 from langgraph.graph import StateGraph, END
 from langgraph.checkpoint.memory import MemorySaver
 from loguru import logger
 
-from app.agent.aiops import PlanExecuteState, planner, executor, replanner
+from app.agent.troubleshooting import PlanExecuteState, planner, executor, replanner
 
 
 # 节点名称常量
@@ -17,8 +14,8 @@ NODE_EXECUTOR = "executor"
 NODE_REPLANNER = "replanner"
 
 
-class AIOpsService:
-    """通用 Plan-Execute-Replan 服务"""
+class TroubleshootingService:
+    """通用 Troubleshooting Plan-Execute-Replan 服务"""
 
     def __init__(self):
         """初始化服务"""
@@ -101,7 +98,9 @@ class AIOpsService:
                 "input": user_input,
                 "plan": [],
                 "past_steps": [],
-                "response": ""
+                "response": "",
+                "cached_knowledge_query": "",
+                "cached_knowledge_context": "",
             }
 
             # 流式执行工作流
@@ -158,102 +157,73 @@ class AIOpsService:
 
     async def diagnose(
         self,
+        question: str | None = None,
         session_id: str = "default"
     ) -> AsyncGenerator[Dict[str, Any], None]:
         """
-        AIOps 诊断接口（兼容旧接口）
+        Troubleshooting 排查接口
 
         Args:
+            question: 用户提供的排查问题
             session_id: 会话ID
 
         Yields:
-            Dict[str, Any]: 诊断过程的流式事件
+            Dict[str, Any]: 排查过程的流式事件
         """
-        # 使用固定的 AIOps 任务描述
         from textwrap import dedent
-        aiops_task = dedent("""诊断当前系统是否存在告警，如果存在告警请详细分析告警原因并生成诊断报告，诊断报告输出格式要求：
+        task_context = question.strip() if question and question.strip() else "请对当前系统常见故障场景进行一次通用排查，并总结重点风险。"
+        troubleshooting_task = dedent(f"""请基于可用工具对以下问题进行结构化故障排查：
+
+                问题描述：
+                {task_context}
+
+                报告输出格式要求：
                 ```
-                # 告警分析报告
+                # 故障排查报告
 
                 ---
 
-                ## 📋 活跃告警清单
-
-                | 告警名称 | 级别 | 目标服务 | 首次触发时间 | 最新触发时间 | 状态 |
-                |---------|------|----------|-------------|-------------|------|
-                | [告警1名称] | [级别] | [服务名] | [时间] | [时间] | 活跃 |
-                | [告警2名称] | [级别] | [服务名] | [时间] | [时间] | 活跃 |
+                ## 📋 问题概述
+                [简要描述当前问题]
 
                 ---
 
-                ## 🔍 告警根因分析1 - [告警名称]
-
-                ### 告警详情
-                - **告警级别**: [级别]
-                - **受影响服务**: [服务名]
-                - **持续时间**: [X分钟]
-
-                ### 症状描述
-                [根据监控指标描述症状]
-
-                ### 日志证据
-                [引用查询到的关键日志]
-
-                ### 根因结论
-                [基于证据得出的根本原因]
+                ## 🔍 可能原因分析
+                [列出可能原因及依据]
 
                 ---
 
-                ## 🛠️ 处理方案执行1 - [告警名称]
-
-                ### 已执行的排查步骤
+                ## 🛠️ 建议排查步骤
                 1. [步骤1]
                 2. [步骤2]
-
-                ### 处理建议
-                [给出具体的处理建议]
-
-                ### 预期效果
-                [说明预期的效果]
+                3. [步骤3]
 
                 ---
 
-                ## 🔍 告警根因分析2 - [告警名称]
-                [如果有第2个告警，重复上述格式]
+                ## 📚 参考依据
+                [引用知识库或联网搜索得到的依据]
 
                 ---
 
-                ## 📊 结论
-
-                ### 整体评估
-                [总结所有告警的整体情况]
-
-                ### 关键发现
-                - [发现1]
-                - [发现2]
-
-                ### 后续建议
-                1. [建议1]
-                2. [建议2]
-
-                ### 风险评估
-                [评估当前风险等级和影响范围]
+                ## ⚠️ 风险与说明
+                [说明当前结论的不确定性、风险和缺失信息]
                 ```
 
                 **重要提醒**：
                 - 最终输出必须是纯 Markdown 文本，不要包含 JSON 结构
-                - 所有内容必须基于工具查询的真实数据，严禁编造
+                - 优先基于内部知识库作答，知识库证据不足时可联网搜索补充资料
+                - 所有内容必须基于工具返回结果，严禁编造
+                - 联网搜索结果属于公开资料，不代表系统实时观测
                 - 如果某个步骤失败，在结论中如实说明，不要跳过""")
 
-        async for event in self.execute(aiops_task, session_id):
-            # 转换事件格式以兼容旧的 API
+        async for event in self.execute(troubleshooting_task, session_id):
+            # 转换事件格式以兼容流式 API
             if event.get("type") == "complete":
-                # 将 response 包装为 diagnosis 格式
                 yield {
                     "type": "complete",
-                    "stage": "diagnosis_complete",
-                    "message": "诊断流程完成",
-                    "diagnosis": {
+                    "stage": "troubleshooting_complete",
+                    "message": "排查流程完成",
+                    "troubleshooting": {
                         "status": "completed",
                         "report": event.get("response", "")
                     }
@@ -338,4 +308,4 @@ class AIOpsService:
 
 
 # 全局单例
-aiops_service = AIOpsService()
+troubleshooting_service = TroubleshootingService()

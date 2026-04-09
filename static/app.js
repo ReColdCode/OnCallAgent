@@ -97,7 +97,7 @@ class SuperBizAgentApp {
         // 侧边栏元素
         this.sidebar = document.querySelector('.sidebar');
         this.newChatBtn = document.getElementById('newChatBtn');
-        this.aiOpsSidebarBtn = document.getElementById('aiOpsSidebarBtn');
+        this.troubleshootingSidebarBtn = document.getElementById('troubleshootingSidebarBtn');
         
         // 输入区域元素
         this.messageInput = document.getElementById('messageInput');
@@ -128,9 +128,9 @@ class SuperBizAgentApp {
             this.newChatBtn.addEventListener('click', () => this.newChat());
         }
         
-        // AI Ops按钮
-        if (this.aiOpsSidebarBtn) {
-            this.aiOpsSidebarBtn.addEventListener('click', () => this.triggerAIOps());
+        // Troubleshooting按钮
+        if (this.troubleshootingSidebarBtn) {
+            this.troubleshootingSidebarBtn.addEventListener('click', () => this.triggerTroubleshooting());
         }
         
         // 模式选择下拉菜单
@@ -1175,15 +1175,16 @@ class SuperBizAgentApp {
         return Math.round(bytes / Math.pow(k, i) * 100) / 100 + ' ' + sizes[i];
     }
 
-    // 发送智能运维请求（SSE 流式模式）
-    async sendAIOpsRequest(loadingMessageElement) {
+    // 发送故障排查请求（SSE 流式模式）
+    async sendTroubleshootingRequest(loadingMessageElement, question = '') {
         try {
-            const response = await fetch(`${this.apiBaseUrl}/aiops`, {
+            const response = await fetch(`${this.apiBaseUrl}/troubleshooting`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
                 },
                 body: JSON.stringify({
+                    question,
                     session_id: this.sessionId
                 })
             });
@@ -1207,8 +1208,8 @@ class SuperBizAgentApp {
                     if (done) {
                         // 流结束，更新最终内容
                         if (fullResponse) {
-                            console.log('AI Ops 流结束，更新最终内容，长度:', fullResponse.length);
-                            this.updateAIOpsMessage(loadingMessageElement, fullResponse, []);
+                            console.log('Troubleshooting 流结束，更新最终内容，长度:', fullResponse.length);
+                            this.updateTroubleshootingMessage(loadingMessageElement, fullResponse, []);
                         }
                         break;
                     }
@@ -1224,18 +1225,18 @@ class SuperBizAgentApp {
                     for (const line of lines) {
                         if (line.trim() === '') continue;
                         
-                        console.log('[AI Ops SSE] 收到行:', line);
+                        console.log('[Troubleshooting SSE] 收到行:', line);
                         
                         // 解析 SSE 格式
                         if (line.startsWith('id:')) {
                             continue;
                         } else if (line.startsWith('event:')) {
                             currentEvent = line.substring(6).trim();
-                            console.log('[AI Ops SSE] 事件类型:', currentEvent);
+                            console.log('[Troubleshooting SSE] 事件类型:', currentEvent);
                             continue;
                         } else if (line.startsWith('data:')) {
                             const rawData = line.substring(5).trim();
-                            console.log('[AI Ops SSE] 数据:', rawData, ', currentEvent:', currentEvent);
+                            console.log('[Troubleshooting SSE] 数据:', rawData, ', currentEvent:', currentEvent);
                             
                             // 解析可能包含多个JSON对象的数据
                             const processJsonMessages = (data) => {
@@ -1243,7 +1244,7 @@ class SuperBizAgentApp {
                                 const matches = data.match(jsonPattern);
                                 
                                 if (matches && matches.length > 0) {
-                                    console.log('[AI Ops SSE] 匹配到', matches.length, '个JSON对象');
+                                    console.log('[Troubleshooting SSE] 匹配到', matches.length, '个JSON对象');
                                     for (const jsonStr of matches) {
                                         try {
                                             const sseMessage = JSON.parse(jsonStr);
@@ -1263,31 +1264,31 @@ class SuperBizAgentApp {
                                                 fullResponse += statusText;
                                             } else if (sseMessage.type === 'report') {
                                                 // 处理最终报告事件 - 流式输出
-                                                console.log('AI Ops 最终报告生成');
+                                                console.log('Troubleshooting 最终报告生成');
                                                 const reportText = `\n\n## 🎯 诊断报告\n\n${sseMessage.report || ''}\n`;
                                                 fullResponse += reportText;
                                             } else if (sseMessage.type === 'complete') {
                                                 // 处理完成事件
-                                                console.log('AI Ops 诊断完成');
+                                                console.log('Troubleshooting 诊断完成');
                                                 if (sseMessage.response) {
                                                     fullResponse += `\n\n${sseMessage.response}`;
                                                 }
-                                                this.updateAIOpsMessage(loadingMessageElement, fullResponse, []);
+                                                this.updateTroubleshootingMessage(loadingMessageElement, fullResponse, []);
                                                 return true;
                                             } else if (sseMessage.type === 'done') {
-                                                console.log('AI Ops 流完成，最终内容长度:', fullResponse.length);
-                                                this.updateAIOpsMessage(loadingMessageElement, fullResponse, []);
+                                                console.log('Troubleshooting 流完成，最终内容长度:', fullResponse.length);
+                                                this.updateTroubleshootingMessage(loadingMessageElement, fullResponse, []);
                                                 return true;
                                             } else if (sseMessage.type === 'error') {
-                                                throw new Error(sseMessage.data || sseMessage.message || '智能运维分析失败');
+                                                throw new Error(sseMessage.data || sseMessage.message || '故障排查分析失败');
                                             }
                                         } catch (e) {
-                                            if (e.message.includes('智能运维')) throw e;
-                                            console.log('[AI Ops SSE] 单个JSON解析失败:', jsonStr);
+                                            if (e.message.includes('故障排查')) throw e;
+                                            console.log('[Troubleshooting SSE] 单个JSON解析失败:', jsonStr);
                                         }
                                     }
                                     if (loadingMessageElement) {
-                                        this.updateAIOpsStreamContent(loadingMessageElement, fullResponse);
+                                        this.updateTroubleshootingStreamContent(loadingMessageElement, fullResponse);
                                     }
                                     return false;
                                 }
@@ -1305,65 +1306,65 @@ class SuperBizAgentApp {
                                         if (sseMessage.type === 'content') {
                                             fullResponse += sseMessage.data || '';
                                             if (loadingMessageElement) {
-                                                this.updateAIOpsStreamContent(loadingMessageElement, fullResponse);
+                                                this.updateTroubleshootingStreamContent(loadingMessageElement, fullResponse);
                                             }
                                         } else if (sseMessage.type === 'plan') {
                                             // 处理计划创建事件
                                             const planText = `\n\n## 📋 执行计划\n${sseMessage.message}\n\n`;
                                             fullResponse += planText;
                                             if (loadingMessageElement) {
-                                                this.updateAIOpsStreamContent(loadingMessageElement, fullResponse);
+                                                this.updateTroubleshootingStreamContent(loadingMessageElement, fullResponse);
                                             }
                                         } else if (sseMessage.type === 'step_complete') {
                                             // 处理步骤完成事件
                                             const stepText = `\n✅ ${sseMessage.message}\n`;
                                             fullResponse += stepText;
                                             if (loadingMessageElement) {
-                                                this.updateAIOpsStreamContent(loadingMessageElement, fullResponse);
+                                                this.updateTroubleshootingStreamContent(loadingMessageElement, fullResponse);
                                             }
                                         } else if (sseMessage.type === 'status') {
                                             // 处理状态更新事件
                                             const statusText = `\n⏳ ${sseMessage.message}\n`;
                                             fullResponse += statusText;
                                             if (loadingMessageElement) {
-                                                this.updateAIOpsStreamContent(loadingMessageElement, fullResponse);
+                                                this.updateTroubleshootingStreamContent(loadingMessageElement, fullResponse);
                                             }
                                         } else if (sseMessage.type === 'report') {
                                             // 处理最终报告事件 - 这是关键！
-                                            console.log('AI Ops 最终报告生成，流式输出中...');
+                                            console.log('Troubleshooting 最终报告生成，流式输出中...');
                                             const reportText = `\n\n## 🎯 诊断报告\n\n${sseMessage.report || ''}\n`;
                                             fullResponse += reportText;
                                             if (loadingMessageElement) {
-                                                this.updateAIOpsStreamContent(loadingMessageElement, fullResponse);
+                                                this.updateTroubleshootingStreamContent(loadingMessageElement, fullResponse);
                                             }
                                         } else if (sseMessage.type === 'complete') {
                                             // 处理完成事件
-                                            console.log('AI Ops 诊断完成，最终内容长度:', fullResponse.length);
+                                            console.log('Troubleshooting 诊断完成，最终内容长度:', fullResponse.length);
                                             if (sseMessage.response) {
                                                 fullResponse += `\n\n${sseMessage.response}`;
                                             }
                                             // 使用最终的完整内容更新消息
-                                            this.updateAIOpsMessage(loadingMessageElement, fullResponse, []);
+                                            this.updateTroubleshootingMessage(loadingMessageElement, fullResponse, []);
                                             return;
                                         } else if (sseMessage.type === 'done') {
-                                            console.log('AI Ops 流完成，最终内容长度:', fullResponse.length);
-                                            this.updateAIOpsMessage(loadingMessageElement, fullResponse, []);
+                                            console.log('Troubleshooting 流完成，最终内容长度:', fullResponse.length);
+                                            this.updateTroubleshootingMessage(loadingMessageElement, fullResponse, []);
                                             return;
                                         } else if (sseMessage.type === 'error') {
-                                            throw new Error(sseMessage.data || sseMessage.message || '智能运维分析失败');
+                                            throw new Error(sseMessage.data || sseMessage.message || '故障排查分析失败');
                                         }
                                     } else {
                                         fullResponse += rawData;
                                         if (loadingMessageElement) {
-                                            this.updateAIOpsStreamContent(loadingMessageElement, fullResponse);
+                                            this.updateTroubleshootingStreamContent(loadingMessageElement, fullResponse);
                                         }
                                     }
                                 } catch (e) {
-                                    if (e.message.includes('智能运维')) throw e;
+                                    if (e.message.includes('故障排查')) throw e;
                                     // 非 JSON 格式，直接追加原始数据
                                     fullResponse += rawData;
                                     if (loadingMessageElement) {
-                                        this.updateAIOpsStreamContent(loadingMessageElement, fullResponse);
+                                        this.updateTroubleshootingStreamContent(loadingMessageElement, fullResponse);
                                     }
                                 }
                             }
@@ -1378,12 +1379,12 @@ class SuperBizAgentApp {
         }
     }
 
-    // 更新智能运维流式内容（实时显示）
-    updateAIOpsStreamContent(messageElement, content) {
+    // 更新故障排查流式内容（实时显示）
+    updateTroubleshootingStreamContent(messageElement, content) {
         if (!messageElement) return;
         
-        // 添加 aiops-message 类
-        messageElement.classList.add('aiops-message');
+        // 添加 troubleshooting-message 类
+        messageElement.classList.add('troubleshooting-message');
         
         const messageContentWrapper = messageElement.querySelector('.message-content-wrapper');
         if (messageContentWrapper) {
@@ -1399,9 +1400,9 @@ class SuperBizAgentApp {
         }
     }
 
-    // 更新智能运维消息（带折叠详情）
-    updateAIOpsMessage(messageElement, response, details) {
-        console.log('updateAIOpsMessage 被调用');
+    // 更新故障排查消息（带折叠详情）
+    updateTroubleshootingMessage(messageElement, response, details) {
+        console.log('updateTroubleshootingMessage 被调用');
         console.log('messageElement:', messageElement);
         console.log('response:', response);
         console.log('response length:', response ? response.length : 0);
@@ -1410,11 +1411,11 @@ class SuperBizAgentApp {
         if (!messageElement) {
             // 如果没有传入消息元素，则创建新消息
             console.log('messageElement 为空，创建新消息');
-            return this.addAIOpsMessage(response, details);
+            return this.addTroubleshootingMessage(response, details);
         }
 
-        // 添加aiops-message类
-        messageElement.classList.add('aiops-message');
+        // 添加troubleshooting-message类
+        messageElement.classList.add('troubleshooting-message');
 
         // 获取消息内容包装器
         const messageContentWrapper = messageElement.querySelector('.message-content-wrapper');
@@ -1443,10 +1444,10 @@ class SuperBizAgentApp {
         // 详情部分（可折叠）- 先显示
         if (details && details.length > 0) {
             // 检查是否已存在详情容器
-            let detailsContainer = messageElement.querySelector('.aiops-details');
+            let detailsContainer = messageElement.querySelector('.troubleshooting-details');
             if (!detailsContainer) {
                 detailsContainer = document.createElement('div');
-                detailsContainer.className = 'aiops-details';
+                detailsContainer.className = 'troubleshooting-details';
                 messageContentWrapper.insertBefore(detailsContainer, messageContent);
             } else {
                 // 清空现有详情
@@ -1503,10 +1504,10 @@ class SuperBizAgentApp {
         return messageElement;
     }
 
-    // 添加智能运维消息（带折叠详情）- 保留用于兼容性
-    addAIOpsMessage(response, details) {
+    // 添加故障排查消息（带折叠详情）- 保留用于兼容性
+    addTroubleshootingMessage(response, details) {
         const messageDiv = document.createElement('div');
-        messageDiv.className = 'message assistant aiops-message';
+        messageDiv.className = 'message assistant troubleshooting-message';
 
         // 添加头像图标
         const messageAvatar = document.createElement('div');
@@ -1525,7 +1526,7 @@ class SuperBizAgentApp {
         // 详情部分（可折叠）- 先显示
         if (details && details.length > 0) {
             const detailsContainer = document.createElement('div');
-            detailsContainer.className = 'aiops-details';
+            detailsContainer.className = 'troubleshooting-details';
 
             const detailsToggle = document.createElement('div');
             detailsToggle.className = 'details-toggle';
@@ -1581,38 +1582,40 @@ class SuperBizAgentApp {
         return div.innerHTML;
     }
 
-    // 触发智能运维（点击智能运维按钮时直接调用）
-    async triggerAIOps() {
+    // 触发故障排查（点击故障排查按钮时直接调用）
+    async triggerTroubleshooting() {
         if (this.isStreaming) {
             this.showNotification('请等待当前操作完成', 'warning');
             return;
         }
+
+        const question = this.messageInput ? this.messageInput.value.trim() : '';
 
         // 新建对话
         this.newChat();
         
         // 添加"分析中..."的消息（带旋转动画）
         const loadingMessage = this.addLoadingMessage('分析中...');
-        this.currentAIOpsMessage = loadingMessage; // 保存消息引用用于后续更新
+        this.currentTroubleshootingMessage = loadingMessage; // 保存消息引用用于后续更新
         
         // 设置发送状态
         this.isStreaming = true;
         this.updateUI();
 
         try {
-            await this.sendAIOpsRequest(loadingMessage);
+            await this.sendTroubleshootingRequest(loadingMessage, question);
         } catch (error) {
-            console.error('智能运维分析失败:', error);
+            console.error('故障排查分析失败:', error);
             // 更新消息为错误信息
             if (loadingMessage) {
                 const messageContent = loadingMessage.querySelector('.message-content');
                 if (messageContent) {
-                    messageContent.textContent = '抱歉，智能运维分析时出现错误：' + error.message;
+                    messageContent.textContent = '抱歉，故障排查分析时出现错误：' + error.message;
                 }
             }
         } finally {
             this.isStreaming = false;
-            this.currentAIOpsMessage = null;
+            this.currentTroubleshootingMessage = null;
             this.updateUI();
         }
     }
@@ -1622,10 +1625,10 @@ class SuperBizAgentApp {
         if (this.loadingOverlay) {
             if (show) {
                 this.loadingOverlay.style.display = 'flex';
-                // 更新文字为智能运维
+                // 更新文字为故障排查
                 const loadingText = this.loadingOverlay.querySelector('.loading-text');
                 const loadingSubtext = this.loadingOverlay.querySelector('.loading-subtext');
-                if (loadingText) loadingText.textContent = '智能运维分析中，请稍候...';
+                if (loadingText) loadingText.textContent = '故障排查分析中，请稍候...';
                 if (loadingSubtext) loadingSubtext.textContent = '后端正在处理，请耐心等待';
                 // 防止页面滚动
                 document.body.style.overflow = 'hidden';

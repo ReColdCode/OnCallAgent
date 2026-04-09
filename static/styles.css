@@ -210,7 +210,7 @@ body {
     position: relative;
 }
 
-/* AI Ops按钮 - 右上角 */
+/* Troubleshooting按钮 - 右上角 */
 .ai-ops-top-btn {
     position: absolute;
     top: 16px;
@@ -981,19 +981,19 @@ body {
     to { transform: rotate(360deg); }
 }
 
-/* 智能运维消息样式 */
-.aiops-message {
+/* 故障排查消息样式 */
+.troubleshooting-message {
     max-width: 90%;
 }
 
-.aiops-message .message-content {
+.troubleshooting-message .message-content {
     max-width: 100%;
     background: rgba(26, 115, 232, 0.05);
     border: 1px solid rgba(26, 115, 232, 0.2);
 }
 
 /* 详情折叠区域 */
-.aiops-details {
+.troubleshooting-details {
     margin-bottom: 16px;
     width: 100%;
 }
